@@ -52,7 +52,8 @@ def main():
         preds = walk_forward(df, factory)
         bm = brier_score(prob_matrix(preds, "model"), preds["result"])
         bk = brier_score(prob_matrix(preds, "market"), preds["result"])
-        print(f"  model Brier:  {bm:.4f}")
+        em = expected_calibration_error(prob_matrix(preds, "model"), preds["result"])
+        print(f"  model Brier:  {bm:.4f}   model ECE: {em:.4f}")
         print(f"  market Brier: {bk:.4f}   ({'model ahead' if bm < bk else 'market ahead'})")
 
         s = simulate(preds, fraction=args.kelly, min_edge=args.min_edge)
