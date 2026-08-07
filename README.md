@@ -1,15 +1,14 @@
 # odds-calibration
 
-Are bookmaker odds efficiently priced? This repo measures it: pull twenty years of
+Are bookmaker odds efficiently priced? I pull twenty years of
 football closing lines, test how calibrated the market's implied probabilities
 actually are, train models to compete with them, and simulate whether any
 disagreement survives the bookmaker's margin under Kelly staking.
 
-The honest prior: closing lines at major books are among the sharpest public
-probability forecasts anywhere, so the expected result is that edges mostly
-evaporate after the margin. The interesting output isn't a profit curve — it's
-*where* the market is and isn't calibrated (favourite-longshot bias being the
-classic pocket), and how close a simple model can get to matching it.
+**Result on 7,600 Premier League matches (2005–2024):** the market's implied
+probabilities are calibrated to within 0.55 percentage points on average. Neither
+model beats them. The better model recovers 54% of the bookmaker's margin —
+genuine predictive signal, and still a losing strategy. Full numbers below.
 
 ## What's here
 
@@ -58,16 +57,95 @@ Leagues follow football-data.co.uk codes: `E0` Premier League, `D1` Bundesliga,
 
 ## Results
 
-Fill from a real run: `python scripts/run_pipeline.py --league E0 --from 2005 --to 2024`
+English Premier League, 2005–2024. **7,600 matches** with closing odds, mean
+bookmaker margin **4.85%**. Models are evaluated walk-forward: trained on all
+completed seasons, tested on the next, rolling forward.
 
 | | Market | Elo-logistic | GBM |
 |---|---|---|---|
-| Brier score (walk-forward) | | | |
-| Expected calibration error | | | |
-| Strategy ROI/bet after margin | n/a | | |
+| Brier score (walk-forward) | **0.5676** | 0.5792 | 0.6019 |
+| Expected calibration error | **0.0055** | 0.0100 | 0.0394 |
+| Strategy ROI/bet after margin | n/a | −2.15% | −3.82% |
 
-Lower Brier is better; 3-way uniform guessing scores 0.6667. Lower ECE is better;
-it is the average gap between predicted probability and observed frequency.
+Lower is better for both metrics. Three-way uniform guessing scores 0.6667.
+
+### The market is very well calibrated
+
+An ECE of 0.0055 means that across the whole sample, the market's stated
+probability and the observed frequency differ by an average of **half a
+percentage point**. Bin by bin:
+
+| Predicted | Observed | n | Deviation |
+|---|---|---|---|
+| 0.068 | 0.072 | 1,274 | +0.004 |
+| 0.153 | 0.154 | 3,540 | +0.001 |
+| 0.259 | 0.261 | 8,635 | +0.002 |
+| 0.347 | 0.332 | 2,915 | **−0.015** |
+| 0.447 | 0.443 | 2,237 | −0.004 |
+| 0.546 | 0.563 | 1,694 | **+0.017** |
+| 0.647 | 0.654 | 1,206 | +0.007 |
+| 0.748 | 0.738 | 835 | −0.010 |
+| 0.838 | 0.834 | 440 | −0.004 |
+| 0.917 | 0.917 | 24 | 0.000 |
+
+The largest bin — 8,635 outcomes priced near 0.26, which is where draws cluster —
+is calibrated to within 0.002. Longshots at 0.07 are calibrated to 0.004.
+
+Two small pockets do show up, and they point the same direction: outcomes priced
+around **0.35 are overpriced by 1.5 points**, while outcomes priced around
+**0.55 are underpriced by 1.7 points**. That is a mild favourite-longshot bias
+surviving in the middle of the distribution, not at the tails where it is usually
+discussed. It is real but thin, and as the strategy results show, thinner than the
+margin.
+
+### Neither model beats the market
+
+The Elo-logistic baseline closes **88%** of the market's improvement over uniform
+guessing; the gradient booster manages only 65%. Adding features made things
+*worse*, which is the expected outcome when the extra features carry noise rather
+than signal and the model has enough capacity to fit it.
+
+The calibration column shows why, and the chain is worth following:
+
+| | ECE | Bets placed | ROI/bet |
+|---|---|---|---|
+| Market | 0.0055 | n/a | n/a |
+| Elo-logistic | 0.0100 | 5,208 | −2.15% |
+| GBM | 0.0394 | 6,791 | −3.82% |
+
+The GBM is **7x less calibrated than the market and 4x less than the baseline**.
+A miscalibrated model is an overconfident one, and overconfidence is expensive
+here in a specific mechanical way: the strategy bets whenever the model's
+probability exceeds the market's by 3 points, so an overconfident model
+manufactures more disagreements. The GBM found 1,583 more "edges" than the
+baseline and lost 78% more per bet on them.
+
+Brier score alone would have told you the GBM was worse. ECE tells you *why* —
+not that it ranked outcomes badly, but that it did not know how sure it was.
+
+### Where the edge actually goes
+
+This is the finding worth stating plainly. At a 4.85% margin, betting with **zero
+skill** returns −4.63% per bet. The Elo-logistic strategy returned **−2.15%**, so
+it recovered **54% of the bookmaker's margin**. The GBM recovered 17%.
+
+So the model does contain real predictive information. It is simply not enough:
+half a margin is still half a margin, and over 5,208 bets at quarter Kelly the
+bankroll went to zero with a 100% drawdown.
+
+That combination — genuine signal, insufficient signal — is the honest summary of
+this market. A model good enough to halve the house edge is still a losing model.
+
+### What this does not claim
+
+- Bet365 closing lines only. Sharper books (Pinnacle) may price differently; the
+  loader collects Pinnacle columns but this run does not compare them.
+- One league, one era. Lower divisions and smaller markets are less efficiently
+  priced and are the obvious place to look next.
+- Closing odds, not opening odds. The closing line is the sharpest price a book
+  ever shows, so this is the hardest possible benchmark.
+- No live execution assumptions: no stake limits, no line movement, no account
+  restrictions, all of which make real-world results worse rather than better.
 
 ## Design decisions that matter
 
@@ -101,20 +179,8 @@ show the difference.
 probabilities. Model probabilities are estimates, and overbetting a wrong edge
 is ruinous, so the simulator defaults to 0.25 with a minimum-edge filter.
 
-## Extension roadmap
-
-- [ ] Dixon-Coles bivariate Poisson on goals (should beat Elo-logistic)
-- [ ] Compare Bet365 vs Pinnacle lines — sharp vs soft book calibration
-- [ ] Opening vs closing line movement as a feature
-- [ ] Per-outcome calibration (is the draw systematically mispriced?)
-- [ ] CLV tracking: grade the strategy on closing-line value, not just P&L
-
 ## Data
 
 Historical results and closing odds from [football-data.co.uk](https://www.football-data.co.uk/data.php)
 (free, no key). Raw CSVs cache to `data/raw/`, which is gitignored.
 
----
-
-Built with AI-assisted development. Not betting advice; the whole point is that
-the market is hard to beat.
